@@ -382,7 +382,7 @@ const SUITS = [
 /** Face images are named after the English pattern files: J, Q, K + suit letter. */
 const FACE_FILE_LETTER = { 11: "J", 12: "Q", 13: "K" };
 const RANKS = [
-  { value: 1, short: "A", long: "As" },
+  { value: 1, short: "1", long: "1" },
   { value: 2, short: "2", long: "2" },
   { value: 3, short: "3", long: "3" },
   { value: 4, short: "4", long: "4" },
@@ -484,10 +484,10 @@ function frenchPlural(count, word) {
   return count > 1 ? `${word}s` : word;
 }
 
-/** French contracts "de le" / "à le" and elides before As: "de l'As au 10", "de la Dame au Roi". */
+/** French contracts "de le" / "à le": "du 1 au 10", "de la Dame au Roi". */
 function rangeLabel(min, max) {
-  const from = { 1: "de l'", 12: "de la " }[min] ?? "du ";
-  const to = { 1: "à l'", 12: "à la " }[max] ?? "au ";
+  const from = { 12: "de la " }[min] ?? "du ";
+  const to = { 12: "à la " }[max] ?? "au ";
   return `${from}${rankOf(min).long} ${to}${rankOf(max).long}`;
 }
 
