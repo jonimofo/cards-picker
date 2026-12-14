@@ -361,7 +361,10 @@
     <button class="icon-btn" data-close aria-label="Fermer">✕</button>
   </div>
   <label class="toggle-row">
-    <span class="toggle-text"><span>Sons</span></span>
+    <span class="toggle-text">
+      <span>Sons</span>
+      <small class="hint" id="sound-odds"></small>
+    </span>
     <input type="checkbox" id="sound-enabled" role="switch">
   </label>
 </dialog>
@@ -741,6 +744,7 @@ el("toggle-theme").addEventListener("click", () => {
 });
 showThemeIcon();
 
+el("sound-odds").textContent = `${Math.round(100 / SOUND_ODDS)} % de chances par tirage`;
 el("open-settings").addEventListener("click", () => {
   el("sound-enabled").checked = soundEnabled();
   el("settings-dialog").showModal();
