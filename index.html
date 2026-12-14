@@ -31,6 +31,7 @@
     --card-max-h: 720px;
     --draw-h: 60px;
     --snack-bg: #1f2937;
+    --snack-lines: 2;
     --pad-bottom: calc(var(--gap) + env(safe-area-inset-bottom));
     --flip-ms: 450ms;
     --block-h: 60px;
@@ -40,6 +41,9 @@
     --new-game: #15803d;
     --new-game-hover: #166534;
     --hover-bg: #f3f4f6;
+    --clip-bg: linear-gradient(135deg, #7c3aed, #db2777);
+    --clip-glow: rgba(219, 39, 119, .55);
+    --clip-pulse-ms: 1200ms;
   }
 
   :root[data-theme="dark"] {
@@ -88,14 +92,31 @@
   h1 { font-size: 1.35rem; margin: 0; }
   h2 { font-size: 1.05rem; margin: 0; }
   .range { margin: 0; font-size: 1rem; color: var(--ink-soft); }
+  /* Always takes its space, shown or not, so the card above never changes size. */
   .snack {
+    flex: none;
+    display: flex; align-items: center; justify-content: center;
+    height: calc(var(--snack-lines) * 1.35em + 24px);
     margin: 0; padding: 12px 16px;
     border-radius: var(--radius);
     background: var(--snack-bg); color: #fff;
     font-weight: 600; text-align: center; line-height: 1.35;
     box-shadow: 0 6px 18px rgba(0,0,0,.2);
+    visibility: hidden;
+  }
+  .snack.shown { visibility: visible; }
+  .snack-text {
+    display: -webkit-box; -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--snack-lines); line-clamp: var(--snack-lines);
+    overflow: hidden;
   }
   .snack.pop { animation: snack-in 320ms ease-out; }
+  .snack.clip { background: var(--clip-bg); }
+  .snack.clip.pop { animation: snack-in 320ms ease-out, clip-pulse var(--clip-pulse-ms) ease-in-out 320ms infinite; }
+  @keyframes clip-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 var(--clip-glow); }
+    50% { box-shadow: 0 0 20px 4px var(--clip-glow); }
+  }
   @keyframes snack-in {
     from { opacity: 0; transform: translateY(12px) scale(.96); }
     to { opacity: 1; transform: none; }
@@ -338,7 +359,7 @@
     <div class="card back" id="card"></div>
   </div>
 
-  <p class="snack" id="snack" role="status" hidden></p>
+  <p class="snack" id="snack" role="status"><span class="snack-text" id="snack-text"></span></p>
 
   <button class="primary" id="draw">Tirer une carte</button>
 
@@ -425,6 +446,8 @@ const SOUNDS_URL = "sounds.txt";
 const SOUNDS_DIR = "sounds/";
 /** One draw in SOUND_ODDS plays a sound instead of showing a phrase. */
 const SOUND_ODDS = 4;
+/** Unlocks the draw button even if a clip never reports its end (stalled download). */
+const CLIP_MAX_MS = 15000;
 /** Per-phone settings, kept in localStorage. */
 const THEME_KEY = "touille-cul.theme";
 const SOUND_KEY = "touille-cul.sound";
@@ -519,48 +542,88 @@ const soundEnabled = () => localStorage.getItem(SOUND_KEY) !== "off";
 
 const SOUND_ON_ICON = "🔊";
 const SOUND_OFF_ICON = "🔇";
+/** The clip in progress; while it is set, the bubble stays up and nobody can draw. */
 let currentAudio = null;
+let clipTimers = [];
+
+const clipPlaying = () => currentAudio !== null;
 
 function stopSound() {
+  clipTimers.forEach(clearTimeout);
+  clipTimers = [];
   if (currentAudio !== null) {
     currentAudio.pause();
     currentAudio = null;
   }
 }
 
+function endClip(audio) {
+  if (currentAudio !== audio) {
+    return;
+  }
+  stopSound();
+  hideSnack();
+  render(currentState);
+}
+
 /**
- * The title stays up with a speaker for the whole clip. Muted phones, and phones whose browser
- * refuses sound before the first tap, show it with a crossed speaker for SNACK_MS instead.
+ * The title stays up in the clip bubble for the whole clip, and the draw button waits for it.
+ * Muted phones, and phones whose browser refuses sound before the first tap, show a crossed
+ * speaker and still wait the clip's length, so every phone keeps the same rhythm.
  */
 function playSound(file, title) {
   stopSound();
   const label = (icon) => `${icon} ${title ?? ""}`.trim();
-  if (!soundEnabled() || !SOUND_NAME.test(file)) {
-    showSnack(label(SOUND_OFF_ICON));
-    return;
-  }
-  showSnack(label(SOUND_ON_ICON));
   const audio = new Audio(`${SOUNDS_DIR}${file}`);
   currentAudio = audio;
-  audio.addEventListener("ended", () => {
+  const waitClipLength = () => {
+    const ms = Number.isFinite(audio.duration) ? audio.duration * 1000 : SNACK_MS;
+    clipTimers.push(setTimeout(() => endClip(audio), ms));
+  };
+  const showMuted = () => {
+    el("snack-text").textContent = label(SOUND_OFF_ICON);
+    if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      waitClipLength();
+    } else {
+      audio.addEventListener("loadedmetadata", waitClipLength, { once: true });
+    }
+  };
+
+  showSnack(label(SOUND_ON_ICON));
+  clearTimeout(snackTimer);
+  el("snack").classList.add("clip");
+  clipTimers.push(setTimeout(() => endClip(audio), CLIP_MAX_MS));
+  audio.addEventListener("error", () => {
+    console.warn(`Sound ${file} not loaded`, audio.error);
+    endClip(audio);
+  }, { once: true });
+
+  if (!soundEnabled()) {
+    audio.preload = "metadata";
+    audio.load();
+    showMuted();
+    return;
+  }
+  audio.addEventListener("ended", () => endClip(audio), { once: true });
+  audio.play().catch((error) => {
+    console.warn(`Sound ${file} not played`, error);
     if (currentAudio === audio) {
-      currentAudio = null;
-      hideSnack();
+      showMuted();
     }
   });
-  audio.play()
-    .then(() => {
-      if (currentAudio === audio) {
-        clearTimeout(snackTimer);
-      }
-    })
-    .catch((error) => {
-      console.warn(`Sound ${file} not played`, error);
-      if (currentAudio === audio) {
-        currentAudio = null;
-        el("snack").textContent = label(SOUND_OFF_ICON);
-      }
-    });
+}
+
+/** Picks among the items used the fewest times in this game, so none repeats before all have come up. */
+function pickLeastUsed(items, keyOf, usedKeys) {
+  const counts = new Map(items.map((item) => [keyOf(item), 0]));
+  usedKeys.forEach((key) => {
+    if (counts.has(key)) {
+      counts.set(key, counts.get(key) + 1);
+    }
+  });
+  const fewest = Math.min(...counts.values());
+  const candidates = items.filter((item) => counts.get(keyOf(item)) === fewest);
+  return candidates[randomIndex(candidates.length)];
 }
 
 let toastTimer = null;
@@ -653,7 +716,7 @@ function fillCard(node, card) {
 let snackTimer = null;
 function hideSnack() {
   clearTimeout(snackTimer);
-  el("snack").hidden = true;
+  el("snack").classList.remove("shown", "clip");
 }
 
 /** Shown only when a new card arrives, never on page load, then hidden after SNACK_MS. */
@@ -663,8 +726,8 @@ function showSnack(text) {
     return;
   }
   const snack = el("snack");
-  snack.textContent = text;
-  snack.hidden = false;
+  el("snack-text").textContent = text;
+  snack.classList.add("shown");
   snack.classList.remove("pop");
   void snack.offsetWidth;
   snack.classList.add("pop");
@@ -704,7 +767,7 @@ function render(state) {
   const draw = el("draw");
   const noGame = !hasGame(state);
   draw.hidden = false;
-  draw.disabled = !noGame && deckEmpty;
+  draw.disabled = !noGame && (deckEmpty || clipPlaying());
   draw.textContent = noGame ? "Nouvelle partie" : deckEmpty ? "Paquet vide" : "Tirer une carte";
 
   const list = el("history");
@@ -753,14 +816,16 @@ async function drawCard() {
         return undefined;
       }
       const draw = { ...pool[randomIndex(pool.length)], at: Date.now() };
+      const playedSounds = state.draws.filter((d) => typeof d.sound === "string");
+      const shownPhrases = state.draws.filter((d) => typeof d.sound !== "string" && typeof d.text === "string");
       if (sounds.length > 0 && randomIndex(SOUND_ODDS) === 0) {
-        const sound = sounds[randomIndex(sounds.length)];
+        const sound = pickLeastUsed(sounds, (s) => s.file, playedSounds.map((d) => d.sound));
         draw.sound = sound.file;
         if (sound.title !== "") {
           draw.text = sound.title;
         }
       } else if (phrases.length > 0) {
-        draw.text = phrases[randomIndex(phrases.length)];
+        draw.text = pickLeastUsed(phrases, (p) => p, shownPhrases.map((d) => d.text));
       }
       state.draws.push(draw);
       return state;
