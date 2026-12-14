@@ -199,17 +199,17 @@
   main:has(#draw[hidden]) .history.open { bottom: var(--pad-bottom); }
   .history-head {
     width: 100%;
-    display: flex; align-items: center; gap: 10px;
+    display: flex; align-items: center; gap: 8px;
     padding: 14px var(--gap);
     background: transparent;
     color: var(--ink);
     text-align: left;
   }
   .history-head:hover { background: #f3f4f6; }
-  .history-head h2 { flex: 1; }
+  .history-head h2 { flex: 1; white-space: nowrap; }
   .chevron { width: 1ch; font-weight: 700; }
   .suit-glyph { font-family: "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", "Noto Sans Symbols 2", sans-serif; }
-  .count { font-size: .95rem; color: var(--ink-soft); }
+  .count { font-size: clamp(.78rem, 3.7vw, .9rem); color: var(--ink-soft); white-space: nowrap; }
   #history { list-style: none; margin: 0; padding: 0 var(--gap) var(--gap); }
   #history li {
     display: grid;
@@ -485,6 +485,11 @@ function randomIndex(length) {
   return buffer[0] % length;
 }
 
+/** French keeps the singular for 0 and 1. */
+function frenchPlural(count, word) {
+  return count > 1 ? `${word}s` : word;
+}
+
 function rangeLabel(min, max) {
   return `${rankOf(min).long} à ${rankOf(max).long}`;
 }
@@ -530,7 +535,9 @@ function render(state) {
   const deckEmpty = !state.allowRepeat && drawnCount >= total;
 
   el("range-label").textContent = `${rangeLabel(state.min, state.max)} · ${total} cartes`;
-  el("count").textContent = state.allowRepeat ? `${drawnCount} tirages` : `${drawnCount} sur ${total}`;
+  const drawnLabel = `${drawnCount} ${frenchPlural(drawnCount, "tirée")}`;
+  const left = total - drawnCount;
+  el("count").textContent = state.allowRepeat ? drawnLabel : `${drawnLabel} · ${left} ${frenchPlural(left, "restante")}`;
 
   const card = el("card");
   fillCard(card, state.draws[drawnCount - 1]);
