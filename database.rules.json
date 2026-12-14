@@ -1,0 +1,44 @@
+{
+  "rules": {
+    "game": {
+      ".read": true,
+      ".write": "auth != null && (!data.exists() || data.child('hostId').val() === auth.uid)",
+      ".validate": "newData.hasChildren(['hostId', 'min', 'max', 'allowRepeat', 'startedAt']) && newData.child('hostId').val() === auth.uid",
+      "hostId": {
+        ".validate": "newData.isString()"
+      },
+      "min": {
+        ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 13"
+      },
+      "max": {
+        ".validate": "newData.isNumber() && newData.val() <= 13 && newData.val() >= newData.parent().child('min').val()"
+      },
+      "allowRepeat": {
+        ".validate": "newData.isBoolean()"
+      },
+      "startedAt": {
+        ".validate": "newData.isNumber() && newData.val() <= now + 60000"
+      },
+      "draws": {
+        "$index": {
+          ".validate": "newData.hasChildren(['rank', 'suit', 'at'])",
+          "rank": {
+            ".validate": "newData.isNumber() && newData.val() >= newData.parent().parent().parent().child('min').val() && newData.val() <= newData.parent().parent().parent().child('max').val()"
+          },
+          "suit": {
+            ".validate": "newData.isString() && newData.val().matches(/^[SHDC]$/)"
+          },
+          "at": {
+            ".validate": "newData.isNumber() && newData.val() <= now + 60000"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "$other": {
+        ".validate": false
+      }
+    }
+  }
+}

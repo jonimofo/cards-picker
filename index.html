@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tirage de cartes</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🂡</text></svg>">
+<style>
+  :root {
+    --bg: #f4f1ea;
+    --surface: #ffffff;
+    --ink: #1f2328;
+    --ink-soft: #4b5563;
+    --line: #d9d4c7;
+    --brand: #1d4ed8;
+    --brand-hover: #1e40af;
+    --brand-ink: #ffffff;
+    --danger: #b42318;
+    --danger-hover: #912018;
+    --disabled-bg: #d1d5db;
+    --disabled-ink: #374151;
+    --radius: 14px;
+    --gap: 16px;
+    --max-width: 480px;
+    --card-ratio: 0.714;
+    --card-max-h: 720px;
+    --card-screen-share: 64dvh;
+    --flip-ms: 450ms;
+    --block-h: 60px;
+    --block-gap: 40px;
+    --face-inset-x: 13%;
+    --face-inset-y: 8%;
+    --new-game: #15803d;
+    --new-game-hover: #166534;
+  }
+
+  :root {
+    --card-bg: #ffffff; --card-border: #1f2328; --card-shadow: rgba(0,0,0,.14);
+    --suit-S: #111827; --suit-C: #111827; --suit-H: #c8102e; --suit-D: #c8102e;
+    --card-font: "Times New Roman", Times, "Liberation Serif", "Nimbus Roman", serif;
+    --back: repeating-linear-gradient(45deg, #1d4ed8 0 6px, #1e3a8a 6px 12px);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: var(--gap);
+    padding-bottom: calc(var(--gap) * 2 + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
+  }
+  header { display: flex; align-items: center; gap: 8px; }
+  header h1 { flex: 1; }
+  h1 { font-size: 1.35rem; margin: 0; }
+  h2 { font-size: 1.05rem; margin: 0; }
+  .range { margin: 0; font-size: 1rem; color: var(--ink-soft); }
+  .status { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .role {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: .85rem; font-weight: 600;
+    background: #e5e7eb; color: #1f2937;
+  }
+  .role.host { background: #dbeafe; color: #1e3a8a; }
+  [hidden] { display: none !important; }
+  .toast {
+    position: fixed; left: 50%; bottom: calc(var(--gap) + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    width: min(calc(100vw - 2 * var(--gap)), var(--max-width));
+    padding: 14px 16px; border-radius: var(--radius);
+    background: var(--danger); color: #fff; font-weight: 600;
+    box-shadow: 0 6px 18px rgba(0,0,0,.25);
+    z-index: 10;
+  }
+
+  button {
+    font: inherit;
+    cursor: pointer;
+    border-radius: var(--radius);
+    border: 2px solid transparent;
+    transition: background-color 120ms, border-color 120ms;
+  }
+  .icon-btn {
+    width: 44px; height: 44px;
+    border-radius: 50%;
+    background: var(--surface);
+    border-color: var(--line);
+    font-weight: 700; font-size: 1.1rem;
+    color: var(--ink);
+  }
+  .icon-btn:hover { border-color: var(--brand); color: var(--brand); }
+  .new-game-btn { display: inline-flex; align-items: center; justify-content: center; background: var(--new-game); border-color: var(--new-game); color: #fff; }
+  .new-game-btn:hover { background: var(--new-game-hover); border-color: var(--new-game-hover); color: #fff; }
+
+  /* Playing card */
+  .card-zone { display: flex; justify-content: center; padding: 4px 0; perspective: 1200px; }
+  .card {
+    position: relative;
+    height: min(var(--card-screen-share), calc((100vw - 2 * var(--gap)) / var(--card-ratio)), var(--card-max-h));
+    aspect-ratio: 5 / 7;
+    container-type: size;
+    border: 3px solid var(--card-border);
+    border-radius: calc(var(--radius) * 1.4);
+    background: var(--card-bg);
+    box-shadow: 0 6px 18px var(--card-shadow);
+    font-family: var(--card-font);
+    font-variant-numeric: lining-nums;
+  }
+  .card.back { background: var(--back); border-color: var(--card-border); }
+  .card .corner {
+    position: absolute;
+    display: flex; flex-direction: column; align-items: center;
+    line-height: 1; font-weight: 700;
+  }
+  .card .corner .r { font-size: 17cqh; letter-spacing: -0.04em; }
+  .card .corner .s { font-size: 11cqh; }
+  .card .corner.tl { top: 3.5cqh; left: 4cqw; }
+  .card .corner.br { bottom: 3.5cqh; right: 4cqw; transform: rotate(180deg); }
+  .card .center {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 42cqh;
+  }
+  .card .face-art {
+    position: absolute;
+    top: var(--face-inset-y); bottom: var(--face-inset-y);
+    left: var(--face-inset-x); right: var(--face-inset-x);
+    width: calc(100% - 2 * var(--face-inset-x));
+    height: calc(100% - 2 * var(--face-inset-y));
+    object-fit: contain;
+  }
+  .card.face-card .corner .r { font-size: 9cqh; }
+  .card.face-card .corner .s { font-size: 7.5cqh; }
+  .card.face-card .corner.tl { left: 1.8cqw; top: 2cqh; }
+  .card.face-card .corner.br { right: 1.8cqw; bottom: 2cqh; }
+  .suit-S { color: var(--suit-S); }
+  .suit-H { color: var(--suit-H); }
+  .suit-D { color: var(--suit-D); }
+  .suit-C { color: var(--suit-C); }
+  .card.flip { animation: flip var(--flip-ms) ease-out; }
+  @keyframes flip {
+    from { transform: rotateY(90deg); }
+    to   { transform: rotateY(0); }
+  }
+
+  .primary {
+    width: 100%;
+    min-height: 60px;
+    background: var(--brand);
+    color: var(--brand-ink);
+    font-size: 1.2rem; font-weight: 700;
+  }
+  .primary:hover:not(:disabled) { background: var(--brand-hover); }
+  .primary:disabled { background: var(--disabled-bg); color: var(--disabled-ink); cursor: not-allowed; }
+
+  .secondary {
+    min-height: var(--block-h); padding: 0 18px; font-size: 1.05rem;
+    background: var(--surface);
+    border-color: var(--line);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .secondary:hover { border-color: var(--brand); color: var(--brand); }
+
+  .history {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: var(--gap);
+  }
+  .history { padding: 0; }
+  .history-head {
+    width: 100%;
+    display: flex; align-items: center; gap: 10px;
+    padding: var(--gap);
+    background: transparent;
+    color: var(--ink);
+    text-align: left;
+  }
+  .history-head:hover { background: #f3f4f6; }
+  .history-head h2 { flex: 1; }
+  .chevron { width: 1ch; font-weight: 700; }
+  h3 { font-size: .95rem; margin: var(--gap) 0 8px; }
+  .toggle { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+  .toggle input { width: 22px; height: 22px; accent-color: var(--brand); cursor: pointer; }
+  .suit-glyph { font-family: "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", "Noto Sans Symbols 2", sans-serif; }
+  .count { font-size: .95rem; color: var(--ink-soft); }
+  #history { list-style: none; margin: 0; padding: 0 var(--gap) var(--gap); }
+  #history li {
+    display: grid;
+    grid-template-columns: 3ch 1fr auto;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+  }
+  #history li:first-child { border-top: none; }
+  .rank-no, .time { color: var(--ink-soft); }
+  .value { font-weight: 700; font-size: 1.15rem; font-family: var(--card-font); font-variant-numeric: lining-nums; }
+  .none { color: var(--ink-soft); margin: 0; }
+
+  .footer { display: flex; justify-content: center; }
+
+  dialog {
+    width: min(calc(100vw - 2 * var(--gap)), var(--max-width));
+    max-width: none;
+    border: none;
+    border-radius: var(--radius);
+    padding: calc(var(--gap) * 1.25);
+    color: var(--ink);
+  }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  .dialog-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .dialog-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: var(--block-gap); }
+  .new-game-head { display: flex; align-items: baseline; justify-content: space-between; white-space: nowrap; }
+  .deck-size { color: var(--ink-soft); font-weight: 600; }
+  .range-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: var(--block-gap); }
+  .field { display: flex; flex-direction: column; gap: 8px; }
+  .field label { font-weight: 600; color: var(--ink-soft); cursor: pointer; }
+  .field select {
+    width: 100%; min-height: var(--block-h); padding: 0 12px;
+    font: inherit; font-size: 1.1rem; font-weight: 700;
+    border: 2px solid var(--line); border-radius: 10px;
+    background: var(--surface); color: var(--ink);
+    cursor: pointer;
+  }
+  .field select:hover, .field select:focus { outline: none; border-color: var(--brand); }
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    min-height: calc(var(--block-h) + 12px); margin-top: var(--block-gap); padding: 12px 14px;
+    border: 2px solid var(--line); border-radius: 10px;
+    white-space: nowrap; font-weight: 600;
+    cursor: pointer;
+  }
+  .toggle-row:hover { border-color: var(--brand); }
+  .toggle-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .hint { white-space: normal; font-style: italic; font-weight: 400; font-size: .8rem; color: var(--ink-soft); }
+  .toggle-row input {
+    appearance: none; flex: none;
+    width: 46px; height: 28px; border-radius: 999px;
+    background: var(--disabled-bg); position: relative; cursor: pointer;
+    transition: background-color 120ms;
+  }
+  .toggle-row input::after {
+    content: ""; position: absolute; top: 3px; left: 3px;
+    width: 22px; height: 22px; border-radius: 50%; background: #fff;
+    box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform 120ms;
+  }
+  .toggle-row input:checked { background: var(--brand); }
+  .toggle-row input:checked::after { transform: translateX(18px); }
+  .warn { color: var(--danger); font-weight: 600; font-size: .9rem; margin: 8px 0 0; text-align: right; white-space: nowrap; }
+  .danger { min-height: var(--block-h); padding: 0 12px; font-size: 1.05rem; background: var(--danger); color: #fff; font-weight: 700; }
+  .danger:hover { background: var(--danger-hover); }
+  .rules { margin: 0; padding-left: 1.2em; line-height: 1.5; }
+  .rules li { padding: 4px 0; }
+
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Tirage de cartes</h1>
+    <button class="icon-btn" id="open-rules" aria-label="Règles" title="Règles">?</button>
+    <button class="icon-btn new-game-btn" id="open-new-game" aria-label="Nouvelle partie" title="Nouvelle partie">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 5v14"/><path d="M5 12h14"/>
+      </svg>
+    </button>
+  </header>
+
+  <div class="status">
+    <p class="range" id="range-label"></p>
+    <span class="role" id="role"></span>
+  </div>
+
+  <div class="card-zone">
+    <div class="card back" id="card"></div>
+  </div>
+
+  <button class="primary" id="draw">Tirer une carte</button>
+
+  <section class="history">
+    <button class="history-head" id="toggle-history" aria-expanded="false" aria-controls="history">
+      <span class="chevron" id="chevron">&gt;</span>
+      <h2>Historique</h2>
+      <span class="count" id="count"></span>
+    </button>
+    <ol id="history" hidden></ol>
+  </section>
+
+</main>
+
+<div class="toast" id="toast" role="alert" hidden></div>
+
+<dialog id="rules-dialog">
+  <div class="dialog-head">
+    <h2>Règles</h2>
+    <button class="icon-btn" data-close aria-label="Fermer">✕</button>
+  </div>
+  <ul class="rules">
+    <li>Le paquet est un jeu de cartes classique : pique ♠, cœur ♥, carreau ♦ et trèfle ♣.</li>
+    <li>Au lancement d'une nouvelle partie, on choisit les valeurs utilisées, par exemple de l'As au 10. Le paquet contient ces valeurs dans les quatre enseignes.</li>
+    <li>Par défaut, chaque carte ne sort qu'une fois par partie, comme dans un vrai paquet.</li>
+    <li>En lançant la partie, l'organisateur peut choisir de remettre chaque carte tirée dans le paquet : une même carte peut alors sortir plusieurs fois et le paquet ne se vide jamais.</li>
+    <li>Les valeurs restent fixes jusqu'à la partie suivante.</li>
+    <li>Celui qui lance la partie en est l'organisateur : lui seul tire les cartes et peut relancer une nouvelle partie. Les autres sont spectateurs et suivent les tirages.</li>
+    <li>L'historique est partagé : tous les joueurs voient les mêmes tirages, en direct.</li>
+    <li>« Nouvelle partie » (bouton vert en haut à droite) efface l'historique pour tout le monde.</li>
+    <li>Sans remise, quand toutes les cartes sont sorties, le paquet est vide : lancez une nouvelle partie pour rejouer.</li>
+  </ul>
+</dialog>
+
+<dialog id="new-game-dialog">
+  <form method="dialog" id="new-game-form">
+    <div class="new-game-head">
+      <h2>Nouvelle partie</h2>
+      <span class="deck-size" id="deck-size"></span>
+    </div>
+    <div class="range-inputs">
+      <div class="field">
+        <label for="min">De</label>
+        <select id="min"></select>
+      </div>
+      <div class="field">
+        <label for="max">À</label>
+        <select id="max"></select>
+      </div>
+    </div>
+    <label class="toggle-row">
+      <span class="toggle-text">
+        <span>Remettre les cartes tirées</span>
+        <small class="hint">Une carte peut être tirée plusieurs fois.</small>
+      </span>
+      <input type="checkbox" id="allow-repeat" role="switch">
+    </label>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" data-close>Annuler</button>
+      <button type="submit" class="danger" value="start">Commencer</button>
+    </div>
+    <p class="warn">L'historique sera effacé.</p>
+  </form>
+</dialog>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
+import { getDatabase, ref, onValue, runTransaction, set } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js";
+
+/** Public web config: it ships to every browser; the database rules are what protect the game. */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyAkwFEadvyuTHYgUHVXGESn-xm26M8Mgrg",
+  authDomain: "cards-picker.firebaseapp.com",
+  databaseURL: "https://cards-picker-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "cards-picker",
+  storageBucket: "cards-picker.firebasestorage.app",
+  messagingSenderId: "205867259429",
+  appId: "1:205867259429:web:b392a61e1c3546c04ad1cc",
+};
+const GAME_PATH = "game";
+const TOAST_MS = 6000;
+
+const SUITS = [
+  { id: "S", symbol: "♠", name: "pique" },
+  { id: "H", symbol: "♥", name: "cœur" },
+  { id: "D", symbol: "♦", name: "carreau" },
+  { id: "C", symbol: "♣", name: "trèfle" },
+];
+/** Face images are named after the English pattern files: J, Q, K + suit letter. */
+const FACE_FILE_LETTER = { 11: "J", 12: "Q", 13: "K" };
+const RANKS = [
+  { value: 1, short: "A", long: "As" },
+  { value: 2, short: "2", long: "2" },
+  { value: 3, short: "3", long: "3" },
+  { value: 4, short: "4", long: "4" },
+  { value: 5, short: "5", long: "5" },
+  { value: 6, short: "6", long: "6" },
+  { value: 7, short: "7", long: "7" },
+  { value: 8, short: "8", long: "8" },
+  { value: 9, short: "9", long: "9" },
+  { value: 10, short: "10", long: "10" },
+  { value: 11, short: "V", long: "Valet" },
+  { value: 12, short: "D", long: "Dame" },
+  { value: 13, short: "R", long: "Roi" },
+];
+const DEFAULT_RANGE = { min: 1, max: 10 };
+
+const app = initializeApp(FIREBASE_CONFIG);
+const auth = getAuth(app);
+const gameRef = ref(getDatabase(app), GAME_PATH);
+
+/** Anonymous Firebase user id: one per browser, kept across visits. */
+let playerId = null;
+let currentState = emptyState();
+
+function emptyState() {
+  return { ...DEFAULT_RANGE, hostId: null, allowRepeat: false, draws: [] };
+}
+
+/** Firebase drops empty lists and can return a list as an object, so draws are normalised to an array. */
+function normaliseGame(game) {
+  if (game === null) {
+    return emptyState();
+  }
+  const draws = Object.values(game.draws ?? {}).filter((d) => rankOf(d.rank) && suitOf(d.suit));
+  return { ...game, draws };
+}
+
+const isHost = (state) => state.hostId === null || state.hostId === playerId;
+
+let toastTimer = null;
+function showError(message, error) {
+  console.error(message, error);
+  const toast = el("toast");
+  toast.textContent = message;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, TOAST_MS);
+}
+
+const el = (id) => document.getElementById(id);
+const timeFormat = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const rankOf = (value) => RANKS.find((r) => r.value === value);
+const suitOf = (id) => SUITS.find((s) => s.id === id);
+const cardKey = (c) => `${c.rank}${c.suit}`;
+let lastSeenDraws = null;
+
+function deckFor(state) {
+  const deck = [];
+  for (let rank = state.min; rank <= state.max; rank++) {
+    for (const suit of SUITS) {
+      deck.push({ rank, suit: suit.id });
+    }
+  }
+  return deck;
+}
+
+function remainingCards(state) {
+  const drawn = new Set(state.draws.map(cardKey));
+  return deckFor(state).filter((c) => !drawn.has(cardKey(c)));
+}
+
+function randomIndex(length) {
+  const buffer = new Uint32Array(1);
+  crypto.getRandomValues(buffer);
+  return buffer[0] % length;
+}
+
+function rangeLabel(min, max) {
+  return `${rankOf(min).long} à ${rankOf(max).long}`;
+}
+
+function fillCard(node, card) {
+  node.replaceChildren();
+  node.className = "card";
+  if (!card) {
+    node.classList.add("back");
+    return;
+  }
+  const rank = rankOf(card.rank);
+  const suit = suitOf(card.suit);
+  const colorClass = `suit-${suit.id}`;
+  const corner = (position) => {
+    const c = document.createElement("div");
+    c.className = `corner ${position} ${colorClass}`;
+    c.innerHTML = `<span class="r"></span><span class="s suit-glyph"></span>`;
+    c.querySelector(".r").textContent = rank.short;
+    c.querySelector(".s").textContent = suit.symbol;
+    return c;
+  };
+  const center = document.createElement("div");
+  center.className = `center ${colorClass}`;
+  if (card.rank >= 11) {
+    node.classList.add("face-card");
+    const art = document.createElement("img");
+    art.className = "face-art";
+    art.alt = `${rank.long} de ${suit.name}`;
+    art.src = `faces/${FACE_FILE_LETTER[card.rank]}${suit.id}.webp`;
+    node.append(corner("tl"), art, corner("br"));
+    return;
+  } else {
+    center.classList.add("suit-glyph");
+    center.textContent = suit.symbol;
+  }
+  node.append(corner("tl"), center, corner("br"));
+}
+
+function render(state) {
+  const total = deckFor(state).length;
+  const drawnCount = state.draws.length;
+  const deckEmpty = !state.allowRepeat && drawnCount >= total;
+
+  el("range-label").textContent = `Partie : ${rangeLabel(state.min, state.max)}, ${total} cartes`;
+  el("count").textContent = state.allowRepeat ? `${drawnCount} tirages` : `${drawnCount} sur ${total}`;
+
+  const card = el("card");
+  fillCard(card, state.draws[drawnCount - 1]);
+  if (lastSeenDraws !== null && drawnCount > lastSeenDraws) {
+    void card.offsetWidth;
+    card.classList.add("flip");
+  }
+  lastSeenDraws = drawnCount;
+
+  const host = isHost(state);
+  const role = el("role");
+  role.hidden = state.hostId === null;
+  role.textContent = host ? "Organisateur" : "Spectateur";
+  role.classList.toggle("host", host);
+  el("open-new-game").hidden = !host;
+
+  const draw = el("draw");
+  const noGame = state.hostId === null;
+  draw.hidden = !noGame && state.hostId !== playerId;
+  draw.disabled = !noGame && deckEmpty;
+  draw.textContent = noGame ? "Nouvelle partie" : deckEmpty ? "Paquet vide" : "Tirer une carte";
+
+  const list = el("history");
+  list.replaceChildren();
+  if (drawnCount === 0) {
+    const none = document.createElement("p");
+    none.className = "none";
+    none.textContent = "Aucune carte tirée.";
+    list.append(none);
+    return;
+  }
+  state.draws.slice().reverse().forEach((d, i) => {
+    const item = document.createElement("li");
+    item.innerHTML = `<span class="rank-no"></span><span class="value"></span><span class="time"></span>`;
+    item.querySelector(".rank-no").textContent = `${drawnCount - i}.`;
+    const value = item.querySelector(".value");
+    value.innerHTML = `<span></span> <span class="suit-glyph"></span>`;
+    value.firstChild.textContent = rankOf(d.rank).short;
+    value.lastChild.textContent = suitOf(d.suit).symbol;
+    value.classList.add(`suit-${d.suit}`);
+    item.querySelector(".time").textContent = timeFormat.format(new Date(d.at));
+    list.append(item);
+  });
+}
+
+el("draw").addEventListener("click", () => {
+  if (currentState.hostId === null) {
+    openNewGame();
+    return;
+  }
+  drawCard();
+});
+
+/** A transaction, so a double tap can never draw the same card twice. */
+async function drawCard() {
+  const button = el("draw");
+  button.disabled = true;
+  try {
+    await runTransaction(gameRef, (game) => {
+      if (game === null || game.hostId !== playerId) {
+        return undefined;
+      }
+      const state = normaliseGame(game);
+      const pool = state.allowRepeat ? deckFor(state) : remainingCards(state);
+      if (pool.length === 0) {
+        return undefined;
+      }
+      state.draws.push({ ...pool[randomIndex(pool.length)], at: Date.now() });
+      return state;
+    });
+  } catch (error) {
+    showError("Le tirage a échoué. Vérifiez votre connexion puis réessayez.", error);
+  } finally {
+    render(currentState);
+  }
+}
+
+
+
+el("toggle-history").addEventListener("click", () => {
+  const list = el("history");
+  list.hidden = !list.hidden;
+  el("toggle-history").setAttribute("aria-expanded", String(!list.hidden));
+  el("chevron").textContent = list.hidden ? ">" : "v";
+});
+el("open-rules").addEventListener("click", () => el("rules-dialog").showModal());
+
+/* New game */
+function fillRankSelect(select, selected) {
+  select.replaceChildren();
+  RANKS.forEach((r) => {
+    const option = document.createElement("option");
+    option.value = r.value;
+    option.textContent = r.long;
+    option.selected = r.value === selected;
+    select.append(option);
+  });
+}
+
+/** Ranks outside the other bound are disabled, so an inverted range cannot be picked. */
+function lockRangeOptions() {
+  const min = Number(el("min").value);
+  const max = Number(el("max").value);
+  el("min").querySelectorAll("option").forEach((o) => { o.disabled = Number(o.value) > max; });
+  el("max").querySelectorAll("option").forEach((o) => { o.disabled = Number(o.value) < min; });
+}
+
+function updateDeckSize() {
+  lockRangeOptions();
+  const min = Number(el("min").value);
+  const max = Number(el("max").value);
+  el("deck-size").textContent = `${(max - min + 1) * SUITS.length} cartes`;
+}
+
+el("open-new-game").addEventListener("click", openNewGame);
+
+function openNewGame() {
+  fillRankSelect(el("min"), DEFAULT_RANGE.min);
+  fillRankSelect(el("max"), DEFAULT_RANGE.max);
+  el("allow-repeat").checked = false;
+  updateDeckSize();
+  el("new-game-dialog").showModal();
+}
+el("min").addEventListener("change", updateDeckSize);
+el("max").addEventListener("change", updateDeckSize);
+
+el("new-game-form").addEventListener("submit", (event) => {
+  const min = Number(el("min").value);
+  const max = Number(el("max").value);
+  if (min > max || playerId === null || !isHost(currentState)) {
+    event.preventDefault();
+    return;
+  }
+  const game = { min, max, hostId: playerId, allowRepeat: el("allow-repeat").checked, startedAt: Date.now() };
+  set(gameRef, game).catch((error) => {
+    showError("Impossible de lancer la partie : seul l'organisateur peut le faire. Rechargez la page.", error);
+  });
+});
+
+document.querySelectorAll("[data-close]").forEach((button) => {
+  button.addEventListener("click", () => button.closest("dialog").close());
+});
+document.querySelectorAll("dialog").forEach((dialog) => {
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) {
+      dialog.close();
+    }
+  });
+});
+
+el("draw").hidden = true;
+let subscribed = false;
+onAuthStateChanged(auth, (user) => {
+  if (user === null || subscribed) {
+    return;
+  }
+  playerId = user.uid;
+  subscribed = true;
+  onValue(
+    gameRef,
+    (snapshot) => {
+      currentState = normaliseGame(snapshot.val());
+      render(currentState);
+    },
+    (error) => showError("Lecture de la partie impossible. Rechargez la page.", error),
+  );
+});
+signInAnonymously(auth).catch((error) => {
+  showError("Connexion impossible. Vérifiez votre connexion puis rechargez la page.", error);
+});
+</script>
+</body>
+</html>
