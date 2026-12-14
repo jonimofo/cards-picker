@@ -40,6 +40,8 @@
     --face-inset-y: 8%;
     --new-game: #15803d;
     --new-game-hover: #166534;
+    --photobomb-size: 44cqw;
+    --photobomb-ms: 550ms;
     --hover-bg: #f3f4f6;
     --clip-bg: linear-gradient(135deg, #7c3aed, #db2777);
     --clip-glow: rgba(219, 39, 119, .55);
@@ -174,6 +176,7 @@
     box-shadow: 0 6px 18px var(--card-shadow);
     font-family: var(--card-font);
     font-variant-numeric: lining-nums;
+    overflow: hidden;
   }
   .card.back { background: var(--back); border-color: var(--card-border); }
   .card .corner {
@@ -209,6 +212,22 @@
   #history .suit-S, #history .suit-C { color: var(--list-suit-black); }
   #history .suit-H, #history .suit-D { color: var(--list-suit-red); }
   .card.flip { animation: flip var(--flip-ms) ease-out; }
+  /* Max leans in from one edge of the card, partly hidden behind it. */
+  .photobomb {
+    position: absolute; width: var(--photobomb-size); height: auto;
+    pointer-events: none;
+    filter: drop-shadow(0 2px 4px rgba(0,0,0,.35));
+    transform: rotate(var(--pb-rot));
+  }
+  .photobomb.pb-tr    { top: -9cqh;    right: -12cqw; --pb-rot: -32deg; --pb-dx: 30cqw;  --pb-dy: -20cqh; }
+  .photobomb.pb-right { top: 26cqh;    right: -20cqw; --pb-rot: -18deg; --pb-dx: 40cqw;  --pb-dy: 0cqh; }
+  .photobomb.pb-bl    { bottom: -9cqh; left: -12cqw;  --pb-rot: 30deg;  --pb-dx: -30cqw; --pb-dy: 20cqh; }
+  .photobomb.pb-left  { bottom: 26cqh; left: -20cqw;  --pb-rot: 18deg;  --pb-dx: -40cqw; --pb-dy: 0cqh; }
+  .card.flip .photobomb { animation: peek var(--photobomb-ms) cubic-bezier(.3, 1.6, .5, 1) var(--flip-ms) both; }
+  @keyframes peek {
+    from { transform: translate(var(--pb-dx), var(--pb-dy)) rotate(var(--pb-rot)); }
+    to   { transform: rotate(var(--pb-rot)); }
+  }
   @keyframes flip {
     from { transform: rotateY(90deg); }
     to   { transform: rotateY(0); }
@@ -387,6 +406,10 @@
     <h2>Réglages</h2>
     <button class="icon-btn" data-close aria-label="Fermer">✕</button>
   </div>
+  <div class="field">
+    <label for="deck">Paquet</label>
+    <select id="deck"></select>
+  </div>
   <label class="toggle-row">
     <span class="toggle-text">
       <span>Sons</span>
@@ -457,6 +480,7 @@ const CLIP_MAX_MS = 15000;
 /** Per-phone settings, kept in localStorage. */
 const THEME_KEY = "touille-cul.theme";
 const SOUND_KEY = "touille-cul.sound";
+const DECK_KEY = "touille-cul.deck";
 /** Same limit as the draws/$index/text rule in database.rules.json. */
 const PHRASE_MAX_LENGTH = 200;
 
@@ -468,6 +492,16 @@ const SUITS = [
 ];
 /** Face images are named after the English pattern files: J, Q, K + suit letter. */
 const FACE_FILE_LETTER = { 11: "J", 12: "Q", 13: "K" };
+/**
+ * Card decks, chosen per phone in Réglages. A deck with photos adds one of them to every drawn
+ * card, from <dir><prefix>1.webp to <dir><prefix><count>.webp. Add a deck here to offer it.
+ */
+const DECKS = {
+  classic: { label: "Classique" },
+  max: { label: "Max", photos: { dir: "max/", prefix: "max_", count: 16 } },
+};
+const DEFAULT_DECK = "max";
+const PHOTOBOMB_SPOTS = ["tr", "right", "bl", "left"];
 const RANKS = [
   { value: 1, short: "1", long: "1" },
   { value: 2, short: "2", long: "2" },
@@ -619,7 +653,10 @@ function playSound(file, title) {
   });
 }
 
-/** Picks among the items used the fewest times in this game, so none repeats before all have come up. */
+/**
+ * Picks among the items used the fewest times in this game, so none repeats before all have come
+ * up, and never the one used last, so a new round never starts with a repeat. See README.md.
+ */
 function pickLeastUsed(items, keyOf, usedKeys) {
   const counts = new Map(items.map((item) => [keyOf(item), 0]));
   usedKeys.forEach((key) => {
@@ -627,10 +664,51 @@ function pickLeastUsed(items, keyOf, usedKeys) {
       counts.set(key, counts.get(key) + 1);
     }
   });
+  const lastKey = usedKeys[usedKeys.length - 1];
   const fewest = Math.min(...counts.values());
-  const candidates = items.filter((item) => counts.get(keyOf(item)) === fewest);
+  const leastUsed = items.filter((item) => counts.get(keyOf(item)) === fewest);
+  const fresh = leastUsed.filter((item) => keyOf(item) !== lastKey);
+  const candidates = fresh.length > 0 ? fresh : leastUsed;
   return candidates[randomIndex(candidates.length)];
 }
+
+/** Small seeded generator: every phone gets the same numbers from the same game. */
+function seededRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * The item for the n-th draw of a game, from rounds of shuffled items: none repeats before all have
+ * come up, and a round never starts with the last item of the previous one. Same rule as
+ * pickLeastUsed, but computed from the game seed, so nothing has to be stored in the database.
+ */
+function seededRoundPick(count, seed, n) {
+  const random = seededRandom(seed);
+  let previous = -1;
+  for (let start = 0; ; start += count) {
+    const round = Array.from({ length: count }, (_, i) => i);
+    for (let i = count - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [round[i], round[j]] = [round[j], round[i]];
+    }
+    if (count > 1 && round[0] === previous) {
+      [round[0], round[1]] = [round[1], round[0]];
+    }
+    if (n < start + count) {
+      return round[n - start];
+    }
+    previous = round[count - 1];
+  }
+}
+
+const currentDeck = () => DECKS[localStorage.getItem(DECK_KEY)] ?? DECKS[DEFAULT_DECK];
 
 let toastTimer = null;
 /** The Firebase error code is shown with the message, so a refusal can be traced without a console. */
@@ -684,7 +762,8 @@ function rangeLabel(min, max) {
   return `${from}${rankOf(min).long} ${to}${rankOf(max).long}`;
 }
 
-function fillCard(node, card) {
+/** drawIndex and seed place the card in its game, for the deck photo; see photobomb(). */
+function fillCard(node, card, drawIndex, seed) {
   node.replaceChildren();
   node.className = "card";
   if (!card) {
@@ -710,13 +789,29 @@ function fillCard(node, card) {
     art.className = "face-art";
     art.alt = `${rank.long} de ${suit.name}`;
     art.src = `faces/${FACE_FILE_LETTER[card.rank]}${suit.id}.webp`;
-    node.append(corner("tl"), art, corner("br"));
+    node.append(corner("tl"), art, corner("br"), ...photobomb(drawIndex, seed));
     return;
   } else {
     center.classList.add("suit-glyph");
     center.textContent = suit.symbol;
   }
-  node.append(corner("tl"), center, corner("br"));
+  node.append(corner("tl"), center, corner("br"), ...photobomb(drawIndex, seed));
+}
+
+/** Photo and spot come from the game seed and draw number, so every phone shows the same one. */
+const SPOT_SEED_SALT = 0x9e3779b9;
+function photobomb(drawIndex, seed) {
+  const photos = currentDeck().photos;
+  if (photos === undefined) {
+    return [];
+  }
+  const photo = seededRoundPick(photos.count, seed, drawIndex) + 1;
+  const spot = PHOTOBOMB_SPOTS[seededRoundPick(PHOTOBOMB_SPOTS.length, seed ^ SPOT_SEED_SALT, drawIndex)];
+  const img = document.createElement("img");
+  img.className = `photobomb pb-${spot}`;
+  img.src = `${photos.dir}${photos.prefix}${photo}.webp`;
+  img.alt = "";
+  return [img];
 }
 
 let snackTimer = null;
@@ -751,7 +846,7 @@ function render(state) {
   el("count").textContent = state.allowRepeat ? drawnLabel : `${drawnLabel} · ${left} ${frenchPlural(left, "restante")}`;
 
   const card = el("card");
-  fillCard(card, state.draws[drawnCount - 1]);
+  fillCard(card, state.draws[drawnCount - 1], drawnCount - 1, Math.floor(state.startedAt ?? 0));
   if (lastSeenDraws !== null && drawnCount > lastSeenDraws) {
     void card.offsetWidth;
     card.classList.add("flip");
@@ -864,7 +959,18 @@ el("toggle-theme").addEventListener("click", () => {
 showThemeIcon();
 
 el("sound-odds").textContent = `${Math.round(100 / SOUND_ODDS)} % de chances par tirage`;
+Object.entries(DECKS).forEach(([id, deck]) => {
+  const option = document.createElement("option");
+  option.value = id;
+  option.textContent = deck.label;
+  el("deck").append(option);
+});
+el("deck").addEventListener("change", (event) => {
+  localStorage.setItem(DECK_KEY, event.target.value);
+  render(currentState);
+});
 el("open-settings").addEventListener("click", () => {
+  el("deck").value = DECKS[localStorage.getItem(DECK_KEY)] ? localStorage.getItem(DECK_KEY) : DEFAULT_DECK;
   el("sound-enabled").checked = soundEnabled();
   el("settings-dialog").showModal();
 });
