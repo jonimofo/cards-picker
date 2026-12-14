@@ -504,21 +504,63 @@ async function loadPhrases() {
 
 /** Only plain file names, matching the database rule on draws/sound. */
 const SOUND_NAME = /^[a-z0-9_-]+\.mp3$/;
+/** Each line is "file.mp3 | Title"; a line whose file name breaks SOUND_NAME is skipped. */
 let sounds = [];
 async function loadSounds() {
-  sounds = (await loadLines(SOUNDS_URL)).filter((name) => SOUND_NAME.test(name));
+  sounds = (await loadLines(SOUNDS_URL))
+    .map((line) => {
+      const [file, title = ""] = line.split("|").map((part) => part.trim());
+      return { file, title: title.slice(0, PHRASE_MAX_LENGTH) };
+    })
+    .filter((sound) => SOUND_NAME.test(sound.file));
 }
 
 const soundEnabled = () => localStorage.getItem(SOUND_KEY) !== "off";
 
-/** Browsers refuse sound until the page has been tapped once: logged, not shown as an error. */
-function playSound(name) {
-  if (!soundEnabled() || !SOUND_NAME.test(name)) {
+const SOUND_ON_ICON = "🔊";
+const SOUND_OFF_ICON = "🔇";
+let currentAudio = null;
+
+function stopSound() {
+  if (currentAudio !== null) {
+    currentAudio.pause();
+    currentAudio = null;
+  }
+}
+
+/**
+ * The title stays up with a speaker for the whole clip. Muted phones, and phones whose browser
+ * refuses sound before the first tap, show it with a crossed speaker for SNACK_MS instead.
+ */
+function playSound(file, title) {
+  stopSound();
+  const label = (icon) => `${icon} ${title ?? ""}`.trim();
+  if (!soundEnabled() || !SOUND_NAME.test(file)) {
+    showSnack(label(SOUND_OFF_ICON));
     return;
   }
-  new Audio(`${SOUNDS_DIR}${name}`).play().catch((error) => {
-    console.warn(`Sound ${name} not played`, error);
+  showSnack(label(SOUND_ON_ICON));
+  const audio = new Audio(`${SOUNDS_DIR}${file}`);
+  currentAudio = audio;
+  audio.addEventListener("ended", () => {
+    if (currentAudio === audio) {
+      currentAudio = null;
+      hideSnack();
+    }
   });
+  audio.play()
+    .then(() => {
+      if (currentAudio === audio) {
+        clearTimeout(snackTimer);
+      }
+    })
+    .catch((error) => {
+      console.warn(`Sound ${file} not played`, error);
+      if (currentAudio === audio) {
+        currentAudio = null;
+        el("snack").textContent = label(SOUND_OFF_ICON);
+      }
+    });
 }
 
 let toastTimer = null;
@@ -649,9 +691,11 @@ function render(state) {
 
   if (card.classList.contains("flip")) {
     const latest = state.draws[drawnCount - 1];
-    showSnack(latest.text);
+    stopSound();
     if (typeof latest.sound === "string") {
-      playSound(latest.sound);
+      playSound(latest.sound, latest.text);
+    } else {
+      showSnack(latest.text);
     }
   } else if (drawnCount === 0) {
     hideSnack();
@@ -710,7 +754,11 @@ async function drawCard() {
       }
       const draw = { ...pool[randomIndex(pool.length)], at: Date.now() };
       if (sounds.length > 0 && randomIndex(SOUND_ODDS) === 0) {
-        draw.sound = sounds[randomIndex(sounds.length)];
+        const sound = sounds[randomIndex(sounds.length)];
+        draw.sound = sound.file;
+        if (sound.title !== "") {
+          draw.text = sound.title;
+        }
       } else if (phrases.length > 0) {
         draw.text = phrases[randomIndex(phrases.length)];
       }
