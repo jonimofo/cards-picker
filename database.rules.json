@@ -2,8 +2,8 @@
   "rules": {
     "game": {
       ".read": true,
-      ".write": "auth != null && (!data.exists() || data.child('hostId').val() === auth.uid || data.child('lastActivityAt').val() < now - 10800000)",
-      ".validate": "newData.hasChildren(['hostId', 'min', 'max', 'allowRepeat', 'startedAt', 'lastActivityAt']) && newData.child('hostId').val() === auth.uid",
+      ".write": "auth != null",
+      ".validate": "newData.hasChildren(['min', 'max', 'allowRepeat', 'startedAt'])",
       "hostId": {
         ".validate": "newData.isString()"
       },
@@ -20,7 +20,7 @@
         ".validate": "newData.isNumber()"
       },
       "lastActivityAt": {
-        ".validate": "newData.isNumber() && (newData.val() === now || newData.val() === data.val())"
+        ".validate": "newData.isNumber()"
       },
       "draws": {
         "$index": {
@@ -33,6 +33,9 @@
           },
           "at": {
             ".validate": "newData.isNumber()"
+          },
+          "text": {
+            ".validate": "newData.isString() && newData.val().length <= 200"
           },
           "$other": {
             ".validate": false

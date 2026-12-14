@@ -25,6 +25,7 @@
     --card-ratio: 0.714;
     --card-max-h: 720px;
     --draw-h: 60px;
+    --snack-bg: #1f2937;
     --pad-bottom: calc(var(--gap) + env(safe-area-inset-bottom));
     --flip-ms: 450ms;
     --block-h: 60px;
@@ -66,14 +67,18 @@
   h1 { font-size: 1.35rem; margin: 0; }
   h2 { font-size: 1.05rem; margin: 0; }
   .range { margin: 0; font-size: 1rem; color: var(--ink-soft); }
-  .status { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .role {
-    padding: 4px 10px;
-    border-radius: 999px;
-    font-size: .85rem; font-weight: 600;
-    background: #e5e7eb; color: #1f2937;
+  .snack {
+    margin: 0; padding: 12px 16px;
+    border-radius: var(--radius);
+    background: var(--snack-bg); color: #fff;
+    font-weight: 600; text-align: center; line-height: 1.35;
+    box-shadow: 0 6px 18px rgba(0,0,0,.2);
   }
-  .role.host { background: #dbeafe; color: #1e3a8a; }
+  .snack.pop { animation: snack-in 320ms ease-out; }
+  @keyframes snack-in {
+    from { opacity: 0; transform: translateY(12px) scale(.96); }
+    to { opacity: 1; transform: none; }
+  }
   [hidden] { display: none !important; }
   .toast {
     position: fixed; left: 50%; bottom: calc(var(--gap) + env(safe-area-inset-bottom));
@@ -294,14 +299,13 @@
     </button>
   </header>
 
-  <div class="status">
-    <p class="range" id="range-label"></p>
-    <span class="role" id="role"></span>
-  </div>
+  <p class="range" id="range-label"></p>
 
   <div class="card-zone">
     <div class="card back" id="card"></div>
   </div>
+
+  <p class="snack" id="snack" role="status" hidden></p>
 
   <button class="primary" id="draw">Tirer une carte</button>
 
@@ -324,16 +328,9 @@
     <button class="icon-btn" data-close aria-label="Fermer">✕</button>
   </div>
   <ul class="rules">
-    <li>Le paquet est un jeu de cartes classique : pique ♠, cœur ♥, carreau ♦ et trèfle ♣.</li>
-    <li>Au lancement d'une nouvelle partie, on choisit les valeurs utilisées, par exemple de l'As au 10. Le paquet contient ces valeurs dans les quatre enseignes.</li>
-    <li>Par défaut, chaque carte ne sort qu'une fois par partie, comme dans un vrai paquet.</li>
-    <li>En lançant la partie, l'organisateur peut choisir de remettre chaque carte tirée dans le paquet : une même carte peut alors sortir plusieurs fois et le paquet ne se vide jamais.</li>
-    <li>Les valeurs restent fixes jusqu'à la partie suivante.</li>
-    <li>Celui qui lance la partie en est l'organisateur : lui seul tire les cartes et peut relancer une nouvelle partie. Les autres sont spectateurs et suivent les tirages.</li>
-    <li>Si aucune carte n'est tirée pendant 3 heures, n'importe quel joueur peut lancer une nouvelle partie et devient l'organisateur.</li>
-    <li>L'historique est partagé : tous les joueurs voient les mêmes tirages, en direct.</li>
-    <li>« Nouvelle partie » (bouton vert en haut à droite) efface l'historique pour tout le monde.</li>
-    <li>Sans remise, quand toutes les cartes sont sorties, le paquet est vide : lancez une nouvelle partie pour rejouer.</li>
+    <li>Tout le monde tire et voit les mêmes cartes, en direct.</li>
+    <li>Chaque carte ne sort qu'une fois, sauf avec « Remettre les cartes tirées ».</li>
+    <li><b>+</b> lance une nouvelle partie et efface l'historique pour tous.</li>
   </ul>
 </dialog>
 
@@ -384,10 +381,11 @@ const FIREBASE_CONFIG = {
   appId: "1:205867259429:web:b392a61e1c3546c04ad1cc",
 };
 const GAME_PATH = "game";
-/** After this long without a draw, anyone may start a new game and take the organiser role. Same value in database.rules.json. */
-const INACTIVITY_MS = 3 * 60 * 60 * 1000;
-const RERENDER_MS = 60 * 1000;
 const TOAST_MS = 6000;
+/** One sentence per line; empty lines and lines starting with # are ignored. */
+const PHRASES_URL = "phrases.txt";
+/** Same limit as the draws/$index/text rule in database.rules.json. */
+const PHRASE_MAX_LENGTH = 200;
 
 const SUITS = [
   { id: "S", symbol: "♠", name: "pique" },
@@ -418,14 +416,13 @@ const app = initializeApp(FIREBASE_CONFIG);
 const auth = getAuth(app);
 const db = getDatabase(app);
 const gameRef = ref(db, GAME_PATH);
-const lastActivityRef = ref(db, `${GAME_PATH}/lastActivityAt`);
 
 /** Anonymous Firebase user id: one per browser, kept across visits. */
 let playerId = null;
 let currentState = emptyState();
 
 function emptyState() {
-  return { ...DEFAULT_RANGE, hostId: null, allowRepeat: false, draws: [] };
+  return { ...DEFAULT_RANGE, allowRepeat: false, draws: [] };
 }
 
 /** Firebase drops empty lists and can return a list as an object, so draws are normalised to an array. */
@@ -437,13 +434,24 @@ function normaliseGame(game) {
   return { ...game, draws };
 }
 
-/** Offset between this device and Firebase's clock, so the inactivity delay never depends on a wrong phone clock. */
-let serverTimeOffset = 0;
-const serverNow = () => Date.now() + serverTimeOffset;
-const isOwner = (state) => state.hostId !== null && state.hostId === playerId;
-const isInactive = (state) =>
-  state.hostId !== null && typeof state.lastActivityAt === "number" && serverNow() - state.lastActivityAt >= INACTIVITY_MS;
-const isHost = (state) => state.hostId === null || isOwner(state) || isInactive(state);
+const hasGame = (state) => typeof state.startedAt === "number";
+
+let phrases = [];
+async function loadPhrases() {
+  try {
+    const response = await fetch(PHRASES_URL, { cache: "no-cache" });
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const text = await response.text();
+    phrases = text.split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "" && !line.startsWith("#"))
+      .map((line) => line.slice(0, PHRASE_MAX_LENGTH));
+  } catch (error) {
+    console.error(`Phrases not loaded from ${PHRASES_URL}`, error);
+  }
+}
 
 let toastTimer = null;
 /** The Firebase error code is shown with the message, so a refusal can be traced without a console. */
@@ -547,16 +555,19 @@ function render(state) {
   }
   lastSeenDraws = drawnCount;
 
-  const host = isHost(state);
-  const role = el("role");
-  role.hidden = state.hostId === null;
-  role.textContent = isOwner(state) ? "Organisateur" : "Spectateur";
-  role.classList.toggle("host", isOwner(state));
-  el("open-new-game").hidden = !host;
+  const lastText = state.draws[drawnCount - 1]?.text;
+  const snack = el("snack");
+  snack.hidden = typeof lastText !== "string";
+  snack.textContent = lastText ?? "";
+  if (card.classList.contains("flip")) {
+    snack.classList.remove("pop");
+    void snack.offsetWidth;
+    snack.classList.add("pop");
+  }
 
   const draw = el("draw");
-  const noGame = state.hostId === null;
-  draw.hidden = !noGame && state.hostId !== playerId;
+  const noGame = !hasGame(state);
+  draw.hidden = false;
   draw.disabled = !noGame && deckEmpty;
   draw.textContent = noGame ? "Nouvelle partie" : deckEmpty ? "Paquet vide" : "Tirer une carte";
 
@@ -584,7 +595,7 @@ function render(state) {
 }
 
 el("draw").addEventListener("click", () => {
-  if (currentState.hostId === null) {
+  if (!hasGame(currentState)) {
     openNewGame();
     return;
   }
@@ -596,8 +607,8 @@ async function drawCard() {
   const button = el("draw");
   button.disabled = true;
   try {
-    const result = await runTransaction(gameRef, (game) => {
-      if (game === null || game.hostId !== playerId) {
+    await runTransaction(gameRef, (game) => {
+      if (game === null) {
         return undefined;
       }
       const state = normaliseGame(game);
@@ -605,12 +616,13 @@ async function drawCard() {
       if (pool.length === 0) {
         return undefined;
       }
-      state.draws.push({ ...pool[randomIndex(pool.length)], at: Date.now() });
+      const draw = { ...pool[randomIndex(pool.length)], at: Date.now() };
+      if (phrases.length > 0) {
+        draw.text = phrases[randomIndex(phrases.length)];
+      }
+      state.draws.push(draw);
       return state;
     });
-    if (result.committed) {
-      await set(lastActivityRef, serverTimestamp());
-    }
   } catch (error) {
     showError("Le tirage a échoué. Vérifiez votre connexion puis réessayez.", error);
   } finally {
@@ -671,11 +683,11 @@ el("max").addEventListener("change", updateDeckSize);
 el("new-game-form").addEventListener("submit", (event) => {
   const min = Number(el("min").value);
   const max = Number(el("max").value);
-  if (min > max || playerId === null || !isHost(currentState)) {
+  if (min > max || playerId === null) {
     event.preventDefault();
     return;
   }
-  const game = { min, max, hostId: playerId, allowRepeat: el("allow-repeat").checked, startedAt: serverTimestamp(), lastActivityAt: serverTimestamp() };
+  const game = { min, max, allowRepeat: el("allow-repeat").checked, startedAt: serverTimestamp() };
   set(gameRef, game).catch((error) => {
     showError("Impossible de lancer la partie. Rechargez la page puis réessayez.", error);
   });
@@ -700,8 +712,6 @@ onAuthStateChanged(auth, (user) => {
   }
   playerId = user.uid;
   subscribed = true;
-  onValue(ref(db, ".info/serverTimeOffset"), (snapshot) => { serverTimeOffset = snapshot.val() ?? 0; });
-  setInterval(() => render(currentState), RERENDER_MS);
   onValue(
     gameRef,
     (snapshot) => {
@@ -711,6 +721,7 @@ onAuthStateChanged(auth, (user) => {
     (error) => showError("Lecture de la partie impossible. Rechargez la page.", error),
   );
 });
+loadPhrases();
 signInAnonymously(auth).catch((error) => {
   showError("Connexion impossible. Vérifiez votre connexion puis rechargez la page.", error);
 });
