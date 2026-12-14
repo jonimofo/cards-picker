@@ -418,10 +418,12 @@ function normaliseGame(game) {
 const isHost = (state) => state.hostId === null || state.hostId === playerId;
 
 let toastTimer = null;
+/** The Firebase error code is shown with the message, so a refusal can be traced without a console. */
 function showError(message, error) {
   console.error(message, error);
   const toast = el("toast");
-  toast.textContent = message;
+  const code = error?.code ?? error?.message ?? "inconnu";
+  toast.textContent = `${message} (code : ${code})`;
   toast.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { toast.hidden = true; }, TOAST_MS);
@@ -636,7 +638,7 @@ el("new-game-form").addEventListener("submit", (event) => {
   }
   const game = { min, max, hostId: playerId, allowRepeat: el("allow-repeat").checked, startedAt: Date.now() };
   set(gameRef, game).catch((error) => {
-    showError("Impossible de lancer la partie : seul l'organisateur peut le faire. Rechargez la page.", error);
+    showError("Impossible de lancer la partie. Rechargez la page puis réessayez.", error);
   });
 });
 

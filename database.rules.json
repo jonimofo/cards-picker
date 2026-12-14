@@ -17,7 +17,7 @@
         ".validate": "newData.isBoolean()"
       },
       "startedAt": {
-        ".validate": "newData.isNumber() && newData.val() <= now + 60000"
+        ".validate": "newData.isNumber()"
       },
       "draws": {
         "$index": {
@@ -29,7 +29,7 @@
             ".validate": "newData.isString() && newData.val().matches(/^[SHDC]$/)"
           },
           "at": {
-            ".validate": "newData.isNumber() && newData.val() <= now + 60000"
+            ".validate": "newData.isNumber()"
           },
           "$other": {
             ".validate": false
