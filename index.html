@@ -330,6 +330,7 @@
     <li>En lançant la partie, l'organisateur peut choisir de remettre chaque carte tirée dans le paquet : une même carte peut alors sortir plusieurs fois et le paquet ne se vide jamais.</li>
     <li>Les valeurs restent fixes jusqu'à la partie suivante.</li>
     <li>Celui qui lance la partie en est l'organisateur : lui seul tire les cartes et peut relancer une nouvelle partie. Les autres sont spectateurs et suivent les tirages.</li>
+    <li>Si aucune carte n'est tirée pendant 3 heures, n'importe quel joueur peut lancer une nouvelle partie et devient l'organisateur.</li>
     <li>L'historique est partagé : tous les joueurs voient les mêmes tirages, en direct.</li>
     <li>« Nouvelle partie » (bouton vert en haut à droite) efface l'historique pour tout le monde.</li>
     <li>Sans remise, quand toutes les cartes sont sorties, le paquet est vide : lancez une nouvelle partie pour rejouer.</li>
@@ -370,7 +371,7 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
 import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
-import { getDatabase, ref, onValue, runTransaction, set } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js";
+import { getDatabase, ref, onValue, runTransaction, set, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js";
 
 /** Public web config: it ships to every browser; the database rules are what protect the game. */
 const FIREBASE_CONFIG = {
@@ -383,6 +384,9 @@ const FIREBASE_CONFIG = {
   appId: "1:205867259429:web:b392a61e1c3546c04ad1cc",
 };
 const GAME_PATH = "game";
+/** After this long without a draw, anyone may start a new game and take the organiser role. Same value in database.rules.json. */
+const INACTIVITY_MS = 3 * 60 * 60 * 1000;
+const RERENDER_MS = 60 * 1000;
 const TOAST_MS = 6000;
 
 const SUITS = [
@@ -412,7 +416,9 @@ const DEFAULT_RANGE = { min: 1, max: 10 };
 
 const app = initializeApp(FIREBASE_CONFIG);
 const auth = getAuth(app);
-const gameRef = ref(getDatabase(app), GAME_PATH);
+const db = getDatabase(app);
+const gameRef = ref(db, GAME_PATH);
+const lastActivityRef = ref(db, `${GAME_PATH}/lastActivityAt`);
 
 /** Anonymous Firebase user id: one per browser, kept across visits. */
 let playerId = null;
@@ -431,7 +437,13 @@ function normaliseGame(game) {
   return { ...game, draws };
 }
 
-const isHost = (state) => state.hostId === null || state.hostId === playerId;
+/** Offset between this device and Firebase's clock, so the inactivity delay never depends on a wrong phone clock. */
+let serverTimeOffset = 0;
+const serverNow = () => Date.now() + serverTimeOffset;
+const isOwner = (state) => state.hostId !== null && state.hostId === playerId;
+const isInactive = (state) =>
+  state.hostId !== null && typeof state.lastActivityAt === "number" && serverNow() - state.lastActivityAt >= INACTIVITY_MS;
+const isHost = (state) => state.hostId === null || isOwner(state) || isInactive(state);
 
 let toastTimer = null;
 /** The Firebase error code is shown with the message, so a refusal can be traced without a console. */
@@ -531,8 +543,8 @@ function render(state) {
   const host = isHost(state);
   const role = el("role");
   role.hidden = state.hostId === null;
-  role.textContent = host ? "Organisateur" : "Spectateur";
-  role.classList.toggle("host", host);
+  role.textContent = isOwner(state) ? "Organisateur" : "Spectateur";
+  role.classList.toggle("host", isOwner(state));
   el("open-new-game").hidden = !host;
 
   const draw = el("draw");
@@ -577,7 +589,7 @@ async function drawCard() {
   const button = el("draw");
   button.disabled = true;
   try {
-    await runTransaction(gameRef, (game) => {
+    const result = await runTransaction(gameRef, (game) => {
       if (game === null || game.hostId !== playerId) {
         return undefined;
       }
@@ -589,6 +601,9 @@ async function drawCard() {
       state.draws.push({ ...pool[randomIndex(pool.length)], at: Date.now() });
       return state;
     });
+    if (result.committed) {
+      await set(lastActivityRef, serverTimestamp());
+    }
   } catch (error) {
     showError("Le tirage a échoué. Vérifiez votre connexion puis réessayez.", error);
   } finally {
@@ -653,7 +668,7 @@ el("new-game-form").addEventListener("submit", (event) => {
     event.preventDefault();
     return;
   }
-  const game = { min, max, hostId: playerId, allowRepeat: el("allow-repeat").checked, startedAt: Date.now() };
+  const game = { min, max, hostId: playerId, allowRepeat: el("allow-repeat").checked, startedAt: serverTimestamp(), lastActivityAt: serverTimestamp() };
   set(gameRef, game).catch((error) => {
     showError("Impossible de lancer la partie. Rechargez la page puis réessayez.", error);
   });
@@ -678,6 +693,8 @@ onAuthStateChanged(auth, (user) => {
   }
   playerId = user.uid;
   subscribed = true;
+  onValue(ref(db, ".info/serverTimeOffset"), (snapshot) => { serverTimeOffset = snapshot.val() ?? 0; });
+  setInterval(() => render(currentState), RERENDER_MS);
   onValue(
     gameRef,
     (snapshot) => {

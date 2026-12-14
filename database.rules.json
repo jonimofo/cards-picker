@@ -2,8 +2,8 @@
   "rules": {
     "game": {
       ".read": true,
-      ".write": "auth != null && (!data.exists() || data.child('hostId').val() === auth.uid)",
-      ".validate": "newData.hasChildren(['hostId', 'min', 'max', 'allowRepeat', 'startedAt']) && newData.child('hostId').val() === auth.uid",
+      ".write": "auth != null && (!data.exists() || data.child('hostId').val() === auth.uid || data.child('lastActivityAt').val() < now - 10800000)",
+      ".validate": "newData.hasChildren(['hostId', 'min', 'max', 'allowRepeat', 'startedAt', 'lastActivityAt']) && newData.child('hostId').val() === auth.uid",
       "hostId": {
         ".validate": "newData.isString()"
       },
@@ -18,6 +18,9 @@
       },
       "startedAt": {
         ".validate": "newData.isNumber()"
+      },
+      "lastActivityAt": {
+        ".validate": "newData.isNumber() && (newData.val() === now || newData.val() === data.val())"
       },
       "draws": {
         "$index": {
