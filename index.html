@@ -367,6 +367,7 @@ const FIREBASE_CONFIG = {
 };
 const GAME_PATH = "game";
 const TOAST_MS = 6000;
+const SNACK_MS = 5000;
 /** One sentence per line; empty lines and lines starting with # are ignored. */
 const PHRASES_URL = "phrases.txt";
 /** Same limit as the draws/$index/text rule in database.rules.json. */
@@ -522,6 +523,27 @@ function fillCard(node, card) {
   node.append(corner("tl"), center, corner("br"));
 }
 
+let snackTimer = null;
+function hideSnack() {
+  clearTimeout(snackTimer);
+  el("snack").hidden = true;
+}
+
+/** Shown only when a new card arrives, never on page load, then hidden after SNACK_MS. */
+function showSnack(text) {
+  hideSnack();
+  if (typeof text !== "string") {
+    return;
+  }
+  const snack = el("snack");
+  snack.textContent = text;
+  snack.hidden = false;
+  snack.classList.remove("pop");
+  void snack.offsetWidth;
+  snack.classList.add("pop");
+  snackTimer = setTimeout(hideSnack, SNACK_MS);
+}
+
 function render(state) {
   const total = deckFor(state).length;
   const drawnCount = state.draws.length;
@@ -540,14 +562,10 @@ function render(state) {
   }
   lastSeenDraws = drawnCount;
 
-  const lastText = state.draws[drawnCount - 1]?.text;
-  const snack = el("snack");
-  snack.hidden = typeof lastText !== "string";
-  snack.textContent = lastText ?? "";
   if (card.classList.contains("flip")) {
-    snack.classList.remove("pop");
-    void snack.offsetWidth;
-    snack.classList.add("pop");
+    showSnack(state.draws[drawnCount - 1].text);
+  } else if (drawnCount === 0) {
+    hideSnack();
   }
 
   const draw = el("draw");
