@@ -1,0 +1,5 @@
+# One sound file per line, from the sounds/ folder: lowercase letters, digits, _ or -, ending in .mp3
+asterix_elle_est_longue_la_route.mp3
+asterix_tu_es_un_sanglier.mp3
+how_high_bufu.mp3
+how_high_t_as_du_papier.mp3

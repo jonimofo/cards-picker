@@ -37,6 +37,9 @@
           "text": {
             ".validate": "newData.isString() && newData.val().length <= 200"
           },
+          "sound": {
+            ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9_-]+\\.mp3$/)"
+          },
           "$other": {
             ".validate": false
           }
