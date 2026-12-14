@@ -59,11 +59,15 @@
     --disabled-ink: #d1d5db;
     --snack-bg: #2d3440;
     --hover-bg: #262b33;
+    --list-suit-black: #eceff3;
+    --list-suit-red: #ff6b81;
   }
 
   :root {
     --card-bg: #ffffff; --card-border: #1f2328; --card-shadow: rgba(0,0,0,.14);
     --suit-S: #111827; --suit-C: #111827; --suit-H: #c8102e; --suit-D: #c8102e;
+    /* Suits in the history sit on the page background, not on a white card. */
+    --list-suit-black: var(--suit-S); --list-suit-red: var(--suit-H);
     --card-font: "Times New Roman", Times, "Liberation Serif", "Nimbus Roman", serif;
     --back: repeating-linear-gradient(45deg, #1d4ed8 0 6px, #1e3a8a 6px 12px);
   }
@@ -202,6 +206,8 @@
   .suit-H { color: var(--suit-H); }
   .suit-D { color: var(--suit-D); }
   .suit-C { color: var(--suit-C); }
+  #history .suit-S, #history .suit-C { color: var(--list-suit-black); }
+  #history .suit-H, #history .suit-D { color: var(--list-suit-red); }
   .card.flip { animation: flip var(--flip-ms) ease-out; }
   @keyframes flip {
     from { transform: rotateY(90deg); }
