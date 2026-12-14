@@ -1,5 +1,8 @@
 # Une phrase par ligne. Les lignes vides et celles qui commencent par # sont ignorées.
 # Une phrase au hasard s'affiche sous chaque carte tirée (200 caractères au plus).
-Phrase d'exemple numéro un.
-Phrase d'exemple numéro deux.
-Phrase d'exemple numéro trois.
+C'est Bloooooz !
+Wa les shitteurs.
+Gruyère ?
+On s'fait un beuzeu ?
+Qui c'est qui a piqué la mandarou ?
+Allo, allo, y'a d'la merde dans les tuyaux !?
