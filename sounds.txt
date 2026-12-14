@@ -2,6 +2,6 @@
 # File names use lowercase letters, digits, _ or -, end in .mp3, and live in the sounds/ folder.
 asterix_elle_est_longue_la_route.mp3 | Elle est longue la route
 asterix_tu_es_un_sanglier.mp3 | Tu es un sanglier
-how_high_bufu.mp3 | Bufu
+how_high_bufu.mp3 | BUFU
 how_high_t_as_du_papier.mp3 | T'as du papier ?
 how_high_ivory.mp3 | Ivory
